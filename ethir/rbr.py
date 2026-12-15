@@ -979,7 +979,7 @@ def translateOpcodes50(opcode, value, index_variables,block,state_names):
             var_name = idx
                 
             instr = v1+" = " + "l(ts" + str(var_name) + ")"
-            update_tansient_index(str(var_name),block)
+            update_transient_index(str(var_name),block)
         except ValueError:
             instr = ["utl = " + v1, v1 + " = fresh("+str(new_fid)+")"]
             new_fid+=1
