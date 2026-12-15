@@ -1,3 +1,4 @@
+from utils import field_name
 import json
 import os
 import re
@@ -63,11 +64,26 @@ def get_function_identifiers(data):
     return [_normalize_int_types(function["signature"]) for function in data.get("functions", [])]
 
 
-def get_state_variables_fields(data):
-    """Map each state variable to field(gN), where N is its position
-    (0-indexed) in the stateVariables list."""
+def get_state_variables_fields(data, st_vars=None):
+    """Map each state variable to its field in the RBR: field(name) if the RBR
+    names the state variables (st_vars, see utils.field_name) and the variable
+    is one of them, field(gconst_name) for the other variables (constants) in
+    that case, and field(gN) if the RBR does not name the state variables,
+    where N is its position (0-indexed) in the stateVariables list."""
     state_variables = data.get("stateVariables", [])
-    return {variable: "field(g{})".format(i) for i, variable in enumerate(state_variables)}
+    st_vars = st_vars or []
+    fields = {}
+    for i, variable in enumerate(state_variables):
+        name = str(field_name(variable))
+        if name in st_vars:
+            fields[variable] = "field({})".format(name)
+        elif st_vars:
+            # Not a storage variable of the RBR (e.g. a constant): own field,
+            # so that it never takes the place of a storage slot.
+            fields[variable] = "field(gconst_{})".format(variable)
+        else:
+            fields[variable] = "field(g{})".format(i)
+    return fields
 
 
 def get_params_fields(params):
@@ -282,11 +298,11 @@ def get_nonzero_state_variables(data, test_number):
     return nonzero
 
 
-def summarize_test_cases(data):
+def summarize_test_cases(data, st_vars=None):
     """Build a dict associating each function's identifier with its
     summarized info: params (renamed to l(calldataloadN) by position) and the
     unified clpq constraints for each of its test cases."""
-    state_variables_fields = get_state_variables_fields(data)
+    state_variables_fields = get_state_variables_fields(data, st_vars)
     result = {}
     for function in data.get("functions", []):
         identifier = _normalize_int_types(function["signature"])
