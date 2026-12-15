@@ -1103,7 +1103,7 @@ def sym_exec_block(params, block, pre_block, depth, func_call,level,path):
         return ["ERROR"]
 
     #Added by PG
-    ls_cont = [0,0,0,0]
+    ls_cont = [0,0,0,0,0,0]
 
     #Access to array
     fake_stack = []
@@ -3336,7 +3336,7 @@ def sym_exec_ins(params, block, instr, func_call,stack_first,instr_index):
             vertices[block].add_ls_value("tstore",ls_cont[5],stored_address)
 
 
-            ls_cont[3]+=1
+            ls_cont[5]+=1
 
             if isReal(stored_address):
                 # note that the stored_value could be unknown
