@@ -269,6 +269,9 @@ class BasicBlock:
         self.ret_val = val
 
     def _is_numerical(self,elem):
+        #keep the names of mapping slots with a stable key
+        if str(elem).startswith("map"):
+            return elem
         fragment = str(elem).split("_")
         try:
             if len(fragment) == 2:
