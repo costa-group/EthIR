@@ -59,9 +59,10 @@ class SourceMap:
         # if not runtime:
         #     self.positions_init = self._get_positions_init()
         self.instr_positions = {}
-        self.var_names = self._get_var_names() if sol_version !="v8" else []
-        self.func_call_names = self._get_func_call_names() if sol_version != "v8" else []
-        self.callee_src_pairs = self._get_callee_src_pairs() if sol_version != "v8" else []
+        # The AST changed in solc 0.8: the methods called depend on the version.
+        self.var_names = self._get_var_names()
+        self.func_call_names = self._get_func_call_names()
+        self.callee_src_pairs = self._get_callee_src_pairs()
  
     def __str__(self):
         return "SourceMap: "+self.root_path+" "+self.cname
@@ -148,13 +149,20 @@ class SourceMap:
             return SourceMap.sources[fname]
 
     def _get_callee_src_pairs(self):
+        if self.solc_version == "v8":
+            return SourceMap.ast_helper.get_callee_src_pairs_v8(self.cname)
         return SourceMap.ast_helper.get_callee_src_pairs(self.cname)
 
     def _get_var_names(self):
+        if self.solc_version == "v8":
+            return SourceMap.ast_helper.extract_state_variable_names_v8(self.cname)
         return SourceMap.ast_helper.extract_state_variable_names(self.cname)
 
     def _get_func_call_names(self):
-        func_call_srcs = SourceMap.ast_helper.extract_func_call_srcs(self.cname)
+        if self.solc_version == "v8":
+            func_call_srcs = SourceMap.ast_helper.extract_func_call_srcs_v8(self.cname)
+        else:
+            func_call_srcs = SourceMap.ast_helper.extract_func_call_srcs(self.cname)
         func_call_names = []
         for src in func_call_srcs:
             src = src.split(":")
@@ -252,8 +260,12 @@ class SourceMap:
         return self.cname.split(":")[0]
 
     def get_type_state_variable(self,variable):
+        if self.solc_version == "v8":
+            return SourceMap.ast_helper.extract_type_state_variable_v8(self.cname,variable)
         return SourceMap.ast_helper.extract_type_state_variable(self.cname,variable)
 
     def get_type_state_variables(self):
+        if self.solc_version == "v8":
+            return SourceMap.ast_helper.extract_type_state_variables_v8(self.cname)
         return SourceMap.ast_helper.extract_type_state_variables(self.cname)
     

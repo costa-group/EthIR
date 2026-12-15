@@ -189,3 +189,83 @@ class AstHelper:
  
 
     
+
+    # ------------------------------------------------------------------
+    # solc >= 0.8: the legacy AST ("name", "attributes", "children") is not
+    # generated any more. The compact AST has "nodeType" and the attributes
+    # directly in each node. The following methods return the same results as
+    # the legacy ones above, and SourceMap calls one or the other depending on
+    # the version of the compiler.
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _walk_v8(node, node_type, found):
+        if isinstance(node, dict):
+            if node.get("nodeType") == node_type:
+                found.append(node)
+            for value in node.values():
+                if isinstance(value, (dict, list)):
+                    AstHelper._walk_v8(value, node_type, found)
+        elif isinstance(node, list):
+            for value in node:
+                AstHelper._walk_v8(value, node_type, found)
+
+    def _contracts_v8(self):
+        if getattr(self, "_contracts_v8_cache", None) is None:
+            by_id, by_name = {}, {}
+            for k in self.source_list:
+                ast = self.source_list[k].get("AST", self.source_list[k].get("ast"))
+                nodes = []
+                AstHelper._walk_v8(ast, "ContractDefinition", nodes)
+                for node in nodes:
+                    by_id[node["id"]] = node
+                    by_name[k + ":" + node["name"]] = node
+            self._contracts_v8_cache = (by_id, by_name)
+        return self._contracts_v8_cache
+
+    def extract_state_definitions_v8(self, c_name):
+        by_id, by_name = self._contracts_v8()
+        node = by_name.get(c_name)
+        state_vars = []
+        if node:
+            for cid in reversed(node.get("linearizedBaseContracts", [])):
+                for item in by_id.get(cid, {}).get("nodes", []):
+                    if item.get("nodeType") == "VariableDeclaration" and item.get("stateVariable", False):
+                        state_vars.append(item)
+        return state_vars
+
+    def extract_state_variable_names_v8(self, c_name):
+        return [v["name"] for v in self.extract_state_definitions_v8(c_name) if not v.get("constant", False)]
+
+    def extract_type_state_variable_v8(self, c_name, state_var):
+        for v in self.extract_state_definitions_v8(c_name):
+            if v["name"] == state_var:
+                return v.get("typeDescriptions", {}).get("typeString")
+
+    def extract_type_state_variables_v8(self, c_name):
+        return {v["name"]: v.get("typeDescriptions", {}).get("typeString")
+                for v in self.extract_state_definitions_v8(c_name)}
+
+    def extract_func_call_srcs_v8(self, c_name):
+        _, by_name = self._contracts_v8()
+        node = by_name.get(c_name)
+        nodes = []
+        if node:
+            AstHelper._walk_v8(node, "FunctionCall", nodes)
+        return [n["src"] for n in nodes]
+
+    def get_callee_src_pairs_v8(self, c_name):
+        _, by_name = self._contracts_v8()
+        node = by_name.get(c_name)
+        nodes = []
+        if node:
+            AstHelper._walk_v8(node, "MemberAccess", nodes)
+        callee_src_pairs = []
+        for n in nodes:
+            if n.get("memberName") in ("delegatecall", "call", "callcode"):
+                type_of_expr = n.get("expression", {}).get("typeDescriptions", {}).get("typeString", "") or ""
+                if type_of_expr.split(" ")[0] == "contract":
+                    contract = type_of_expr.split(" ")[1]
+                    contract_path = self._find_contract_path(by_name.keys(), contract)
+                    callee_src_pairs.append((contract_path, n["src"]))
+        return callee_src_pairs
