@@ -92,6 +92,73 @@ class Parameter:
         _kwargs = custom_deepcopy(self.__dict__)
         return Parameter(**_kwargs)
 
+
+# MAPKEY: name of the slot keccak(key . p) of a mapping when the key is stable
+# during the transaction and the base slot p is concrete. Stable keys: the
+# caller (Is), the origin (Io), the contract address (Ia) and calldata read at
+# a constant offset (named cd<offset>). Otherwise the slot is a fresh variable.
+_MAPKEY_MASK = re.compile(r"^AND\(\(\d+, ?\d+\), ?(.*)\)$")
+_MAPKEY_MASK_R = re.compile(r"^AND\((.*), ?\(\d+, ?\d+\)\)$")
+_MAPKEY_ENV = {"Is": "caller", "Io": "origin", "Ia": "address"}
+
+def map_key_name(value, global_state):
+    v = str(value).strip()
+    while True:
+        m = _MAPKEY_MASK.match(v) or _MAPKEY_MASK_R.match(v)
+        if not m:
+            break
+        v = m.group(1).strip()
+    if v in _MAPKEY_ENV:
+        return _MAPKEY_ENV[v]
+    pos = global_state.get("cd_offsets",{}).get(v)
+    if pos is not None:
+        return "cd" + str(pos)
+    return None
+
+def map_slot_info(s0, s1, global_state, mem):
+    # Returns (base, key): base is the concrete base slot of a mapping access
+    # (or None) and key the stable key (or None if it is not stable).
+    try:
+        if not (isReal(s0) and isReal(s1) and int(s1) == 64):
+            return None, None
+        base = mem.get(int(s0)+32, None)
+        if base is None or not isReal(base):
+            return None, None
+        key_val = mem.get(int(s0), None)
+        if key_val is None or isReal(key_val):
+            return int(base), None
+        return int(base), map_key_name(key_val, global_state)
+    except Exception:
+        return None, None
+
+def map_slot_name(s0, s1, global_state, mem):
+    # MAPKEY aliasing: the slot is only named if every write to the same
+    # mapping (base slot) in this execution used the same key. A write with a
+    # different or unknown key may alias it, so the slot becomes fresh.
+    base, key = map_slot_info(s0, s1, global_state, mem)
+    if base is None or key is None:
+        return None
+    written = global_state.setdefault("map_written",{}).get(base, set())
+    if not written <= {key}:
+        return None
+    return "map" + str(base) + "_" + key
+
+def map_record_fresh(var, s0, s1, global_state, mem):
+    # MAPKEY: remember the base slot of a mapping access with a non-stable key.
+    base, _ = map_slot_info(s0, s1, global_state, mem)
+    if base is not None:
+        global_state.setdefault("fresh_map_base",{})[str(var)] = base
+
+def map_record_write(position, global_state):
+    # MAPKEY: record the key used to write into each mapping.
+    pos = str(position)
+    m = re.match(r"^map([0-9]+)_([a-z0-9]+)$", pos)
+    written = global_state.setdefault("map_written",{})
+    if m:
+        written.setdefault(int(m.group(1)), set()).add(m.group(2))
+    elif pos in global_state.get("fresh_map_base",{}):
+        written.setdefault(global_state["fresh_map_base"][pos], set()).add("?")
+
 def initGlobalVars():
     global g_src_map
     global g_src_map_init
@@ -2265,7 +2332,10 @@ def sym_exec_ins(params, block, instr, func_call,stack_first,instr_index):
 
             stack_sym.insert(0,"SHA3("+first_sym+","+second_sym+")")
 
-            new_var_name = gen.gen_arbitrary_var()
+            new_var_name = map_slot_name(s0, s1, global_state, mem)
+            if new_var_name is None:
+                new_var_name = gen.gen_arbitrary_var()
+                map_record_fresh(new_var_name, s0, s1, global_state, mem)
 
             
             if type(s1) == 'int' and s1 <64:
@@ -2292,7 +2362,10 @@ def sym_exec_ins(params, block, instr, func_call,stack_first,instr_index):
             s0 = get_push_value(s0)
             s1 = get_push_value(s1)
 
-            new_var_name = gen.gen_arbitrary_var()
+            new_var_name = map_slot_name(s0, s1, global_state, mem)
+            if new_var_name is None:
+                new_var_name = gen.gen_arbitrary_var()
+                map_record_fresh(new_var_name, s0, s1, global_state, mem)
             
                 
             if type(s1) == int and s1 <64:
@@ -2475,6 +2548,9 @@ def sym_exec_ins(params, block, instr, func_call,stack_first,instr_index):
                 new_var = new_var_name
                 path_conditions_and_vars[new_var_name] = new_var
 
+            # MAPKEY: calldata read at a constant offset is stable in the transaction
+            if isReal(position):
+                global_state.setdefault("cd_offsets",{})[str(new_var)] = int(position)
             updateCallDataValues(block,new_var_name)
             stack.insert(0, new_var)
         else:
@@ -3109,7 +3185,8 @@ def sym_exec_ins(params, block, instr, func_call,stack_first,instr_index):
 
             first_sym = stack_sym.pop(0)
             second_sym = stack_sym.pop(0)
-            
+            map_record_write(stored_address, global_state)
+
             stored_address = get_push_value(stored_address)
             stored_value = get_push_value(stored_value)
 

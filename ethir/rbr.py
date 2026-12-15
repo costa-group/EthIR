@@ -1,3 +1,4 @@
+from utils import field_name
 #Pablo Gordillo
 
 from rbr_rule import RBRRule
@@ -638,6 +639,8 @@ generates variables depending on the bytecode and returns the
 corresponding translated instruction and the variables's index
 updated. It also updated the corresponding global variables.
 '''
+
+
 def translateOpcodes30(opcode, value, index_variables,block, blocks_with_calldataload):
     global extcodehash_cont
     
@@ -917,6 +920,11 @@ def translateOpcodes50(opcode, value, index_variables,block,state_names):
                 int(value)
                 idx = value
                 var_name = state_names.get(idx,idx)
+            elif str(value).startswith("map"):
+                # MAPKEY: slot of a mapping with a stable key, named after the base
+                # slot and the key (e.g. map1_caller), so it never collides with a fixed slot.
+                idx = value
+                var_name = idx
             else:
                 idx = value
                 var_name = state_names.get(idx,max_storage_idx)
@@ -946,6 +954,11 @@ def translateOpcodes50(opcode, value, index_variables,block,state_names):
                 int(value)
                 idx = value
                 var_name = state_names.get(idx,idx)
+            elif str(value).startswith("map"):
+                # MAPKEY: slot of a mapping with a stable key, named after the base
+                # slot and the key (e.g. map1_caller), so it never collides with a fixed slot.
+                idx = value
+                var_name = idx
             else:
                 idx = value
                 var_name = state_names.get(idx,max_storage_idx)
@@ -2043,9 +2056,10 @@ def evm2rbr_compiler(blocks_input = None,
 
     source_map = source_info["source_map"]
     if source_map and source_map.var_names !=[]:
-        all_state_vars = source_map._get_var_names()
+        all_state_vars = [field_name(x) for x in source_map._get_var_names()]
 
-    mapping_state_variables = source_info["name_state_variables"]
+    # Names of the state variables that are valid Prolog atoms (see field_name).
+    mapping_state_variables = {k: field_name(v) for k, v in source_info["name_state_variables"].items()}
 
 
     max_storage_idx = max_sto_idx
@@ -2216,9 +2230,9 @@ def evm2rbr_init(blocks_input = None, stack_info = None, block_unbuild = None, c
 
     source_map = source_info["source_map"]
     if source_map:
-        all_state_vars = source_map._get_var_names()
+        all_state_vars = [field_name(x) for x in source_map._get_var_names()]
 
-    mapping_state_variables = source_info["name_state_variables"]
+    mapping_state_variables = {k: field_name(v) for k, v in source_info["name_state_variables"].items()}
 
    
 

@@ -53,7 +53,7 @@ def rbr2saco(rbr,execution,cname,function_block_info,test_info):
             
         if test_cases != None and test_cases != "":
             test_cases_json = load_file(test_cases)
-            tests_info = summarize_test_cases(test_cases_json)
+            tests_info = summarize_test_cases(test_cases_json, st_vars)
 
 
             for f in function_block_map.keys():
@@ -286,16 +286,24 @@ def get_field_vars(rule):
 
     return new
 
+
+def field_token(name):
+    # A field is written as field(name) if it is a state variable with a name
+    # and as field(gname) otherwise, consistently in heads, calls and instructions.
+    if name in st_vars:
+        return "field("+name+")"
+    return "field(g"+name+")"
+
+
 def transform_vars(var):
     
     if var.find("s(")!=-1: #stack variable
         new_var = var
     elif var.find("g(")!=-1: #field variable
         posEnd = var.find(")")
-        if st_vars ==[]:
-            new_var = "field(g"+var[2:posEnd]+")"
-        else:
-            new_var = "field("+var[2:posEnd]+")"
+        # Same rule as in get_field_vars: state variables keep their name and
+        # the other fields (numeric slots, mapping slots) get the prefix g.
+        new_var = field_token(var[2:posEnd])
     elif var.find("l(")!=-1: #local variable
         new_var = var
     elif var != "": #contract variable
@@ -496,16 +504,12 @@ def process_single_instruction(instr,new_instructions,contract_vars,cont):
     elif instr.find("g(",0)!=-1:
         pos = instr.find("=",0)
         posI = instr.find("g(",0)
+        posE = instr.find(")",posI)
+        name = instr[posI+2:posE]
         if posI <pos: #field var in the left
-            if st_vars ==[]:
-                new = "field(g"+instr[posI+2:]
-            else:
-                new = "field("+instr[posI+2:]
+            new = field_token(name)+instr[posE+1:]
         else:
-            if st_vars ==[]:
-                new = instr[:pos+1]+" field(g"+instr[posI+2:]
-            else:
-                new = instr[:pos+1]+" field("+instr[posI+2:]
+            new = instr[:pos+1]+" "+field_token(name)+instr[posE+1:]
     elif instr.find("^",0)!=-1:
         pos = instr.find("=",0)
         new = instr[:pos+1]+" s("+str(cont)+")"
