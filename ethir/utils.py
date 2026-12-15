@@ -310,11 +310,16 @@ def getKey(block):
     # return block.get_start_address()
 
 def toInt(a):
-    elem = a.split("_")
-    if len(elem)>1:
-        return int(elem[0])
-    else:
-        return int(a)
+    # Sort key for storage fields. MAPKEY: named fields (e.g. map1_caller)
+    # are sorted after the numeric ones instead of raising ValueError.
+    elem = str(a).split("_")
+    try:
+        if len(elem)>1:
+            return (0, int(elem[0]), "")
+        else:
+            return (0, int(a), "")
+    except ValueError:
+        return (1, 0, str(a))
 
 def getLevel(block):
     return block.get_depth_level()
@@ -1526,3 +1531,13 @@ def translate_nonzero_variables(nonzero_variables, mapping_state_variables):
         new_list.append(str(int_val))
 
     return new_list
+
+
+def field_name(var_name):
+    # Name of a storage field in the RBR. A name that starts with "_" or with an
+    # uppercase letter (e.g. _balances) would be a Prolog variable, so it is
+    # prefixed with "f". Numeric names are kept as they are.
+    name = str(var_name)
+    if name != "" and (name[0] == "_" or name[0].isupper()):
+        return "f" + name
+    return var_name
